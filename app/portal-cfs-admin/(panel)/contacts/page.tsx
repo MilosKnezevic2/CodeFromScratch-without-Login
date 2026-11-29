@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 type View = "inbox" | "done";
 
-function Row({ c, now }: { c: Conversation; now: Date }) {
+function Row({ c, now, prepared }: { c: Conversation; now: Date; prepared: boolean }) {
   const unread = c.status === "new";
   const last = c.items[c.items.length - 1];
   const who = last.kind === "out" ? "You: " : "";
@@ -34,6 +34,7 @@ function Row({ c, now }: { c: Conversation; now: Date }) {
               {c.unread > 1 ? ` · ${c.unread}` : ""}
             </span>
             {c.pitch && <span className="rounded bg-surface-2 px-2 py-0.5 text-[11px] font-semibold text-foreground">Write for us</span>}
+            {prepared && <span className="rounded border border-accent/40 px-2 py-0.5 text-[11px] font-semibold text-accent">Answer ready</span>}
           </span>
           <span className={`mt-1 block truncate text-sm ${unread ? "text-foreground" : "text-muted"}`}>{c.lastSubject}</span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">
@@ -60,7 +61,7 @@ export default async function AdminContactsPage({ searchParams }: { searchParams
     return <p className="text-muted">The database did not answer. It may be waking up; reload in a minute.</p>;
   }
 
-  const { conversations, mailbox } = data;
+  const { conversations, prepared, mailbox } = data;
   const open = conversations.filter((c) => c.status !== "done");
   const done = conversations.filter((c) => c.status === "done");
   const shown = view === "done" ? done : open;
@@ -113,7 +114,7 @@ export default async function AdminContactsPage({ searchParams }: { searchParams
       ) : (
         <ul className="space-y-3">
           {shown.map((c) => (
-            <Row key={c.key} c={c} now={now} />
+            <Row key={c.key} c={c} now={now} prepared={prepared.has(c.key)} />
           ))}
         </ul>
       )}

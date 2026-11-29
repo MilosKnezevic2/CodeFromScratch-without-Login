@@ -298,6 +298,9 @@ model MailConversation {
   key        String    @id
   /// Filed under Done at this time; a newer message brings the conversation back to the inbox.
   archivedAt DateTime?
+  /// A prepared answer (written by a script), shown in the answer box until it is sent or saved to Drafts.
+  draft      String?
+  draftAt    DateTime?
   updatedAt  DateTime  @updatedAt
 }
 

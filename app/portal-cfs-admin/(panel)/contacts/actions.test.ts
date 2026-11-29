@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   contactSubmission: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
-  mailConversation: { upsert: vi.fn(), deleteMany: vi.fn() },
+  mailConversation: { upsert: vi.fn(), deleteMany: vi.fn(), updateMany: vi.fn() },
 }));
 const admin = vi.hoisted(() => vi.fn());
 const audit = vi.hoisted(() => vi.fn());
@@ -11,22 +11,24 @@ const imap = vi.hoisted(() => ({
   conversationHeaders: vi.fn(),
   readBodies: vi.fn(),
   saveToSent: vi.fn(),
+  saveToDrafts: vi.fn(),
   setSeen: vi.fn(),
   trashInbox: vi.fn(),
   markInboxRead: vi.fn(),
 }));
 const send = vi.hoisted(() => vi.fn());
+const build = vi.hoisted(() => vi.fn());
 const config = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/admin-guard", () => ({ isAdminRequest: admin }));
 vi.mock("@/lib/audit", () => ({ recordAudit: audit }));
 vi.mock("@/lib/mailbox/imap", () => imap);
-vi.mock("@/lib/mailbox/send", () => ({ sendReply: send }));
+vi.mock("@/lib/mailbox/send", () => ({ sendReply: send, buildReply: build }));
 vi.mock("@/lib/mailbox/config", async (original) => ({ ...(await original<object>()), mailboxConfig: config }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { conversationKey } from "@/lib/mailbox/conversations";
-import { deleteConversationAction, markConversationReadAction, markUnreadAction, sendReplyAction, setDoneAction } from "./actions";
+import { deleteConversationAction, markConversationReadAction, markUnreadAction, saveDraftAction, sendReplyAction, setDoneAction } from "./actions";
 
 const ADDRESS = "olivia@example.com";
 const KEY = conversationKey(ADDRESS);
@@ -50,11 +52,13 @@ beforeEach(() => {
   config.mockReturnValue(CONFIG);
   db.contactSubmission.findMany.mockResolvedValue([]);
   db.contactSubmission.deleteMany.mockResolvedValue({ count: 1 });
-  imap.withMailbox.mockImplementation(async (_c: unknown, run: (client: object, folders: object) => unknown) => run({}, { inbox: "INBOX", sent: "Sent", trash: "Trash" }));
+  imap.withMailbox.mockImplementation(async (_c: unknown, run: (client: object, folders: object) => unknown) => run({}, { inbox: "INBOX", sent: "Sent", trash: "Trash", drafts: "Drafts" }));
   imap.conversationHeaders.mockResolvedValue([theirMail]);
   imap.readBodies.mockResolvedValue([{ folder: "inbox", uid: 7, text: "Thanks!", attachments: [] }]);
   send.mockResolvedValue({ messageId: "<new@cfs>", raw: Buffer.from("raw") });
   imap.saveToSent.mockResolvedValue(undefined);
+  build.mockResolvedValue({ messageId: "<draft@cfs>", raw: Buffer.from("draft") });
+  imap.saveToDrafts.mockResolvedValue(undefined);
 });
 
 describe("sendReplyAction", () => {
@@ -99,6 +103,53 @@ describe("sendReplyAction", () => {
 
   it("refuses an empty answer", async () => {
     expect(await sendReplyAction(KEY, ADDRESS, "   ")).toMatchObject({ ok: false });
+  });
+});
+
+describe("saveDraftAction", () => {
+  it("files the answer in Drafts, threaded and quoted like a sent reply, and sends nothing", async () => {
+    expect(await saveDraftAction(KEY, ADDRESS, "Draft text")).toEqual({ ok: true });
+    expect(send).not.toHaveBeenCalled();
+    const reply = build.mock.calls[0][1];
+    expect(reply).toMatchObject({ to: { name: "Olivia Bennett", address: ADDRESS }, subject: "Re: Typo", inReplyTo: "<their@example.com>" });
+    expect(reply.text).toMatch(/^Draft text\n\nOn .+, Olivia Bennett wrote:\n> Thanks!$/);
+    expect(imap.saveToDrafts).toHaveBeenCalledWith({}, expect.objectContaining({ drafts: "Drafts" }), Buffer.from("draft"));
+    expect(imap.saveToSent).not.toHaveBeenCalled();
+  });
+
+  it("drops the prepared answer once it is in Drafts, but keeps the conversation's Done state", async () => {
+    await saveDraftAction(KEY, ADDRESS, "Draft text");
+    expect(db.mailConversation.updateMany).toHaveBeenCalledWith({ where: { key: KEY }, data: { draft: null, draftAt: null } });
+    expect(db.mailConversation.deleteMany).not.toHaveBeenCalled();
+    expect(audit).toHaveBeenCalledWith("contact.draft", { ref: KEY });
+  });
+
+  it("quotes the form message when they only wrote through the site", async () => {
+    imap.conversationHeaders.mockResolvedValue([]);
+    db.contactSubmission.findMany.mockResolvedValue([
+      { id: "f1", name: "Olivia Bennett", email: ADDRESS, subject: "Write for us: Grid", message: "My pitch", read: true, createdAt: new Date("2026-11-28T10:00:00Z") },
+    ]);
+    await saveDraftAction(KEY, ADDRESS, "Thanks for the pitch.");
+    const reply = build.mock.calls[0][1];
+    expect(reply).toMatchObject({ subject: "Re: Write for us: Grid", inReplyTo: null });
+    expect(reply.text).toMatch(/^Thanks for the pitch\.\n\nOn .+, Olivia Bennett wrote:\n> My pitch$/);
+  });
+
+  it("has the same guards as Send", async () => {
+    admin.mockResolvedValue(false);
+    expect(await saveDraftAction(KEY, ADDRESS, "Hi")).toMatchObject({ ok: false });
+    admin.mockResolvedValue(true);
+    expect(await saveDraftAction(KEY, "someone@else.example", "Hi")).toMatchObject({ ok: false });
+    expect(await saveDraftAction(KEY, ADDRESS, "  ")).toMatchObject({ ok: false });
+    expect(imap.saveToDrafts).not.toHaveBeenCalled();
+  });
+
+  it("keeps the prepared answer and records nothing when the mailbox refuses the draft", async () => {
+    imap.saveToDrafts.mockRejectedValue(new Error("no Drafts"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await saveDraftAction(KEY, ADDRESS, "Hi")).toMatchObject({ ok: false, error: expect.stringMatching(/Drafts/) });
+    expect(db.mailConversation.updateMany).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
   });
 });
 

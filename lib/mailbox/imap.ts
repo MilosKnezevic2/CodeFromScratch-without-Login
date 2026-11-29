@@ -9,7 +9,7 @@ import type { Address, MailHeader } from "./conversations";
  * a pooled connection would only sit idle on a serverless function.
  */
 
-export type Folders = { inbox: string; sent: string | null; trash: string | null };
+export type Folders = { inbox: string; sent: string | null; trash: string | null; drafts: string | null };
 
 /** One mail with its text, for the conversation view. HTML is never rendered: only its text. */
 export type MailBody = {
@@ -41,7 +41,7 @@ export async function withMailbox<T>(config: MailboxConfig, run: (client: ImapFl
   }
 }
 
-/** Sent and Trash have different names per provider; the server marks them (RFC 6154), names are the fallback. */
+/** Sent, Trash and Drafts have different names per provider; the server marks them (RFC 6154), names are the fallback. */
 async function findFolders(client: ImapFlow): Promise<Folders> {
   const list = await client.list();
   const byUse = (use: string, names: string[]) =>
@@ -50,6 +50,7 @@ async function findFolders(client: ImapFlow): Promise<Folders> {
     inbox: "INBOX",
     sent: byUse("\\Sent", ["sent", "sent items", "sent messages", "inbox.sent"]),
     trash: byUse("\\Trash", ["trash", "deleted items", "deleted messages", "inbox.trash"]),
+    drafts: byUse("\\Drafts", ["drafts", "inbox.drafts"]),
   };
 }
 
@@ -176,4 +177,13 @@ export async function trashInbox(client: ImapFlow, folders: Folders, uids: numbe
 export async function saveToSent(client: ImapFlow, folders: Folders, raw: Buffer): Promise<void> {
   if (!folders.sent) return;
   await client.append(folders.sent, raw, ["\\Seen"], new Date());
+}
+
+/**
+ * Files an unsent answer in Drafts, where any mail program (webmail, phone)
+ * opens it for editing and sending.
+ */
+export async function saveToDrafts(client: ImapFlow, folders: Folders, raw: Buffer): Promise<void> {
+  if (!folders.drafts) throw new Error("The mailbox has no Drafts folder.");
+  await client.append(folders.drafts, raw, ["\\Draft", "\\Seen"], new Date());
 }
