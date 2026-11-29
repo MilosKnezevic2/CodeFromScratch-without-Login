@@ -3,15 +3,16 @@
 import { revalidatePath } from "next/cache";
 import { isAdminRequest } from "@/lib/admin-guard";
 import { recordAudit } from "@/lib/audit";
-import { mailboxConfig, selfAddresses } from "@/lib/mailbox/config";
+import type { ImapFlow } from "imapflow";
+import { mailboxConfig, selfAddresses, type MailboxConfig } from "@/lib/mailbox/config";
 import { buildConversations, conversationKey, isConversationKey, quoteFor, replySubject, type ThreadItem } from "@/lib/mailbox/conversations";
-import { conversationHeaders, markInboxRead, readBodies, saveToSent, setSeen, trashInbox, withMailbox } from "@/lib/mailbox/imap";
-import { sendReply } from "@/lib/mailbox/send";
+import { conversationHeaders, markInboxRead, readBodies, saveToDrafts, saveToSent, setSeen, trashInbox, withMailbox, type Folders } from "@/lib/mailbox/imap";
+import { REPLY_MAX } from "@/lib/mailbox/prepared";
+import { buildReply, sendReply, type OutgoingReply } from "@/lib/mailbox/send";
 import { prisma } from "@/lib/prisma";
 import { rateLimit } from "@/lib/rate-limit";
 
 const LIST = "/portal-cfs-admin/contacts";
-const REPLY_MAX = 20_000;
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -35,8 +36,10 @@ function refresh(key: string) {
   revalidatePath("/portal-cfs-admin");
 }
 
-/** Sends the operator's answer from the office mailbox, as a reply to the latest message in the conversation. */
-export async function sendReplyAction(key: string, address: string, text: string): Promise<ActionResult> {
+type Answer = { ok: true; to: string; body: string; config: MailboxConfig } | { ok: false; error: string };
+
+/** The checks Send and Save to Drafts share: who is asking, to whom, and what. */
+async function checkAnswer(key: string, address: string, text: string, notConnected: string): Promise<Answer> {
   if (!(await isAdminRequest())) return { ok: false, error: "Sign in to the admin again." };
   const to = checkTarget(key, address);
   if (!to) return { ok: false, error: "This conversation could not be found. Reload the page." };
@@ -45,39 +48,53 @@ export async function sendReplyAction(key: string, address: string, text: string
   if (body.length > REPLY_MAX) return { ok: false, error: `The answer is too long (at most ${REPLY_MAX.toLocaleString("en")} characters).` };
   if (!rateLimit("contacts:reply", 30, 60 * 60 * 1000).success) return { ok: false, error: "Too many emails in the last hour. Wait a little." };
   const config = mailboxConfig();
-  if (!config) return { ok: false, error: "The mailbox is not connected yet, so the answer cannot be sent from here. Use Reply in your mail program." };
+  if (!config) return { ok: false, error: notConnected };
+  return { ok: true, to, body, config };
+}
 
+/**
+ * The answer as a reply to the latest thing they sent: a mail (threaded onto
+ * it and quoted), or else their form message (quoted).
+ */
+async function composeAnswer(client: ImapFlow, folders: Folders, config: MailboxConfig, to: string, body: string): Promise<OutgoingReply> {
   const forms = await prisma.contactSubmission.findMany({
     where: { email: { equals: to, mode: "insensitive" } },
     orderBy: { createdAt: "desc" },
     take: 20,
     select: { id: true, name: true, email: true, subject: true, message: true, read: true, createdAt: true },
   });
+  const headers = await conversationHeaders(client, folders, to);
+  const [conversation] = buildConversations({ mails: headers, forms, self: selfAddresses(config), archived: new Map() });
+  const theirs = [...(conversation?.items ?? [])].reverse().find((i): i is Exclude<ThreadItem, { kind: "out" }> => i.kind !== "out");
+  let quoted = "";
+  let inReplyTo: string | null = null;
+  let references: string[] = [];
+  if (theirs?.kind === "in") {
+    const [mailBody] = await readBodies(client, folders, [theirs.mail]);
+    quoted = quoteFor(mailBody?.text ?? "", theirs.mail.from?.name || to, theirs.date);
+    inReplyTo = theirs.mail.messageId;
+    references = [...theirs.mail.references, ...(theirs.mail.messageId ? [theirs.mail.messageId] : [])];
+  } else if (theirs?.kind === "form") {
+    quoted = quoteFor(theirs.form.message, theirs.form.name, theirs.date);
+  }
+  return {
+    to: { name: conversation?.name && conversation.name !== to ? conversation.name : "", address: to },
+    subject: replySubject(theirs?.subject ?? ""),
+    text: quoted ? `${body}\n\n${quoted}` : body,
+    inReplyTo,
+    references: [...new Set(references)].slice(-20),
+  };
+}
+
+/** Sends the operator's answer from the office mailbox, as a reply to the latest message in the conversation. */
+export async function sendReplyAction(key: string, address: string, text: string): Promise<ActionResult> {
+  const answer = await checkAnswer(key, address, text, "The mailbox is not connected yet, so the answer cannot be sent from here. Use Reply in your mail program.");
+  if (!answer.ok) return answer;
+  const { to, body, config } = answer;
 
   try {
     await withMailbox(config, async (client, folders) => {
-      const headers = await conversationHeaders(client, folders, to);
-      const [conversation] = buildConversations({ mails: headers, forms, self: selfAddresses(config), archived: new Map() });
-      // The answer quotes and threads onto the latest thing they sent: a mail, or else their form message.
-      const theirs = [...(conversation?.items ?? [])].reverse().find((i): i is Exclude<ThreadItem, { kind: "out" }> => i.kind !== "out");
-      let quoted = "";
-      let inReplyTo: string | null = null;
-      let references: string[] = [];
-      if (theirs?.kind === "in") {
-        const [mailBody] = await readBodies(client, folders, [theirs.mail]);
-        quoted = quoteFor(mailBody?.text ?? "", theirs.mail.from?.name || to, theirs.date);
-        inReplyTo = theirs.mail.messageId;
-        references = [...theirs.mail.references, ...(theirs.mail.messageId ? [theirs.mail.messageId] : [])];
-      } else if (theirs?.kind === "form") {
-        quoted = quoteFor(theirs.form.message, theirs.form.name, theirs.date);
-      }
-      const sent = await sendReply(config, {
-        to: { name: conversation?.name && conversation.name !== to ? conversation.name : "", address: to },
-        subject: replySubject(theirs?.subject ?? ""),
-        text: quoted ? `${body}\n\n${quoted}` : body,
-        inReplyTo,
-        references: [...new Set(references)].slice(-20),
-      });
+      const sent = await sendReply(config, await composeAnswer(client, folders, config, to, body));
       if (config.saveSent) {
         // The mail is already on its way; a failed copy to Sent must not report the send as failed.
         await saveToSent(client, folders, sent.raw).catch((error: unknown) => console.error("mailbox: could not file the reply in Sent", error));
@@ -87,9 +104,35 @@ export async function sendReplyAction(key: string, address: string, text: string
     console.error("mailbox: reply failed", error);
     return { ok: false, error: "The email could not be sent. Nothing went out; try again in a minute." };
   }
-  // Answering a conversation brings it back from Done.
+  // Answering a conversation brings it back from Done (and drops any prepared answer).
   await prisma.mailConversation.deleteMany({ where: { key } });
   await recordAudit("contact.reply", { ref: key });
+  refresh(key);
+  return { ok: true };
+}
+
+/**
+ * Files the answer unsent in the mailbox's Drafts, threaded and quoted
+ * exactly like a sent reply, so the operator can finish it in webmail or on
+ * the phone and send it from there.
+ */
+export async function saveDraftAction(key: string, address: string, text: string): Promise<ActionResult> {
+  const answer = await checkAnswer(key, address, text, "The mailbox is not connected yet, so the answer cannot be saved to Drafts from here.");
+  if (!answer.ok) return answer;
+  const { to, body, config } = answer;
+
+  try {
+    await withMailbox(config, async (client, folders) => {
+      const draft = await buildReply(config, await composeAnswer(client, folders, config, to, body));
+      await saveToDrafts(client, folders, draft.raw);
+    });
+  } catch (error) {
+    console.error("mailbox: saving the draft failed", error);
+    return { ok: false, error: "The answer could not be saved to Drafts. It is still here; try again in a minute." };
+  }
+  // The answer now lives in Drafts; a prepared copy here would only invite sending it twice.
+  await prisma.mailConversation.updateMany({ where: { key }, data: { draft: null, draftAt: null } });
+  await recordAudit("contact.draft", { ref: key });
   refresh(key);
   return { ok: true };
 }

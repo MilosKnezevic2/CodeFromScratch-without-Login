@@ -47,19 +47,29 @@ async function readMailbox<T>(config: MailboxConfig | null, read: (config: Mailb
   }
 }
 
-export async function loadInbox(): Promise<{ conversations: Conversation[]; mailbox: MailboxState }> {
+/** Conversations with a prepared answer waiting (scripts/prepare-reply.mts). */
+async function preparedKeys(): Promise<Set<string>> {
+  const rows = await prisma.mailConversation.findMany({ where: { draft: { not: null } }, select: { key: true } });
+  return new Set(rows.map((r) => r.key));
+}
+
+export async function loadInbox(): Promise<{ conversations: Conversation[]; prepared: Set<string>; mailbox: MailboxState }> {
   const config = mailboxConfig();
-  const [forms, archived, mail] = await Promise.all([
+  const [forms, archived, prepared, mail] = await Promise.all([
     formMessages(),
     archivedMap(),
+    preparedKeys(),
     readMailbox(config, (c) => withMailbox(c, listHeaders), [] as MailHeader[]),
   ]);
-  return { conversations: buildConversations({ mails: mail.value, forms, self: selfAddresses(config), archived }), mailbox: mail.state };
+  return { conversations: buildConversations({ mails: mail.value, forms, self: selfAddresses(config), archived }), prepared, mailbox: mail.state };
 }
+
+export type PreparedAnswer = { text: string; at: Date };
 
 export type OpenConversation = {
   conversation: Conversation;
   bodies: Map<string, MailBody>;
+  prepared: PreparedAnswer | null;
   mailbox: MailboxState;
 };
 
@@ -103,9 +113,11 @@ export async function openConversation(key: string): Promise<OpenConversation | 
     archived: await archivedMap([key]),
   });
   if (!conversation) return null;
+  const row = await prisma.mailConversation.findUnique({ where: { key }, select: { draft: true, draftAt: true } });
   return {
     conversation,
     bodies: new Map(mail.value.bodies.map((b) => [bodyKey(b), b])),
+    prepared: row?.draft ? { text: row.draft, at: row.draftAt ?? new Date() } : null,
     mailbox: mail.state,
   };
 }

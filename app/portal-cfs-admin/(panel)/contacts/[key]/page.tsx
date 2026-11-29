@@ -40,7 +40,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ k
   if (open === undefined) return <p className="text-muted">The database did not answer. It may be waking up; reload in a minute.</p>;
   if (open === null) notFound();
 
-  const { conversation: c, bodies, mailbox } = open;
+  const { conversation: c, bodies, prepared, mailbox } = open;
   const now = new Date();
   const lastTheirs = [...c.items].reverse().find((i) => i.kind !== "out");
   const subject = replySubject(lastTheirs?.subject ?? "");
@@ -114,14 +114,29 @@ export default async function ConversationPage({ params }: { params: Promise<{ k
       </ol>
 
       {mailbox.connected ? (
-        <ReplyBox conversationKey={c.key} address={c.address} name={c.name} subject={subject} />
+        <ReplyBox
+          conversationKey={c.key}
+          address={c.address}
+          name={c.name}
+          subject={subject}
+          prepared={prepared ? { text: prepared.text, at: prepared.at.toISOString() } : null}
+        />
       ) : (
-        <a
-          href={mailtoReply(c.address, subject)}
-          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:opacity-90"
-        >
-          Reply in your mail program
-        </a>
+        <div className="space-y-3">
+          {prepared && (
+            <div className="rounded-xl border border-accent/30 bg-accent/5 p-4 sm:p-5">
+              <p className="text-sm font-semibold text-foreground">Prepared answer</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">The mailbox is not reachable, so copy it into your mail program.</p>
+              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{prepared.text}</p>
+            </div>
+          )}
+          <a
+            href={mailtoReply(c.address, subject)}
+            className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:opacity-90"
+          >
+            Reply in your mail program
+          </a>
+        </div>
       )}
     </div>
   );
