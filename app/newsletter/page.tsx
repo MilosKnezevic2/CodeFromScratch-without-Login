@@ -28,8 +28,8 @@ export default function NewsletterPage() {
         <li>The new article, with one line on who it is for.</li>
         <li>
           <span className="font-semibold text-foreground">The Production Checklist</span>, free:
-          24 checks to run before a web app meets real users, each linked to the
-          article that explains it. You get the link as soon as you confirm.
+          built it with AI? 24 checks to run before you put it online, each linked
+          to the article that explains it. You get the link as soon as you confirm.
         </li>
         <li>
           Your address is used for this letter only. Every email has a one-click

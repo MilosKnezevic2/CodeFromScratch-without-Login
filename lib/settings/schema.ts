@@ -112,7 +112,7 @@ export const DEFAULTS: Settings = {
   },
   seo: {
     defaultDescription:
-      "A journal for serious web developers — tutorials, guides, and deep dives on modern web development, with production-grade code you can read in your own repo.",
+      "A journal for people who build web apps with AI: what breaks in production and how to check it before your users do, with real code.",
     ogImageUrl: "/brand/og-default.png",
     xHandle: "",
     googleVerification: "",

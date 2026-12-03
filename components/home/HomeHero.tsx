@@ -78,15 +78,15 @@ export default function HomeHero({
                   lineHeight: "1.02",
                 }}
               >
-                A journal for{" "}
+                Build with AI.{" "}
                 <span style={{ color: "var(--color-accent)" }}>
-                  serious web developers.
+                  Ship like an engineer.
                 </span>
               </h1>
               <p className="post-standfirst mt-8 max-w-xl">
-                Tutorials, guides, and deep dives on modern web development —
-                written by one developer who had to figure it out the hard
-                way, free, with code you can read in your own repo.
+                AI can write the app. This journal shows you what breaks in
+                production and how to check it before your users do. Written
+                by one developer who had to figure it out the hard way.
               </p>
             </div>
 

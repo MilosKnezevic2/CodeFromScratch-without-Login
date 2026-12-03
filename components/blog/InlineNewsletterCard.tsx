@@ -37,12 +37,12 @@ export default function InlineNewsletterCard() {
             className="editorial-display mt-4 text-4xl leading-[0.95] text-foreground sm:text-5xl lg:text-6xl"
             style={{ fontStyle: "normal" }}
           >
-            Ship it with the checklist.
+            Built it with AI?
           </h2>
           <p className="mt-5 max-w-md text-base leading-relaxed text-muted-foreground">
-            Subscribe and get The Production Checklist: 24 checks to run
-            before a web app meets real users. Then one short email whenever a
-            new article goes live. Unsubscribe in one click.
+            24 checks to run before you put it online. Subscribe and get The
+            Production Checklist, then one short email whenever a new article
+            goes live. Unsubscribe in one click.
           </p>
         </div>
         <form onSubmit={onSubmit} className="min-w-0 lg:col-span-5">
