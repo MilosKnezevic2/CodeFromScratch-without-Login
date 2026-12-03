@@ -18,9 +18,9 @@ const SITE_URL =
 const METADATA: Metadata = {
   // `absolute` opts out of the root "%s | CodeFromScratch" template — the
   // brand is already in this title, the template would double it.
-  title: { absolute: "CodeFromScratch — Learn Web Development From Scratch" },
+  title: { absolute: "CodeFromScratch: Build With AI, Ship Safely" },
   description:
-    "Free, in-depth web development tutorials, from your first HTML page to a production app: frontend, backend, deployment and security, with real code.",
+    "You built a web app with AI. Learn what breaks in production and how to check it before your users do: testing, security, deployment and code review, with real code.",
 };
 
 export async function generateMetadata(_props: unknown, parent: ResolvingMetadata): Promise<Metadata> {
@@ -72,7 +72,7 @@ export default async function HomePage() {
           name: "CodeFromScratch",
           url: SITE_URL,
           description:
-            "A journal for serious web developers. Tutorials, guides, and deep dives on modern web development.",
+            "For people who build web apps with AI: what breaks in production and how to check it before your users do.",
         }}
       />
 

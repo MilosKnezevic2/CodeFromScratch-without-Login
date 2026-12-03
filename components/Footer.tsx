@@ -105,8 +105,8 @@ export default function Footer({
               Stay Updated
             </p>
             <p className="mt-4 text-sm text-muted">
-              Subscribe and get <span className="font-semibold text-foreground">The Production Checklist</span> free:
-              24 checks to run before a web app meets real users. Then one short email per new article.
+              Built it with AI? Get <span className="font-semibold text-foreground">The Production Checklist</span> free:
+              24 checks to run before you put it online. Then one short email per new article.
             </p>
             <div className="mt-4">
               <SubscribeForm />

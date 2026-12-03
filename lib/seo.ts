@@ -103,7 +103,7 @@ export function organizationJsonLd() {
     url: siteUrl,
     logo: `${siteUrl}/brand/favicon-512.png`,
     description:
-      "A journal for serious web developers — tutorials, guides, and deep dives on modern web development with production-grade code.",
+      "A journal for people who build web apps with AI: what breaks in production and how to check it before your users do, with real code.",
     founder: personJsonLd(),
   };
 }
