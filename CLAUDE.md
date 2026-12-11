@@ -106,6 +106,11 @@ production-grade code, end-to-end journeys across the modern web stack.
   `force-dynamic`; public ebook routes degrade gracefully.
 - `lib/generated/prisma/` is gitignored and regenerated on install
   (`postinstall: prisma generate`).
+- **Production schema is changed by hand (additive SQL), never by Prisma
+  migrations**, so a model change can deploy while its column never reaches
+  the database (inserts then fail at runtime; types and mocked tests stay
+  green). After any `prisma/schema.prisma` change, apply the additive SQL
+  and run `npm run db:drift` before merging; it must print `ok`.
 
 ## 6. Deferred decisions (operator only)
 
