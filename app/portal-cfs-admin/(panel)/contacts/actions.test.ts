@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   contactSubmission: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
-  mailConversation: { upsert: vi.fn(), deleteMany: vi.fn(), updateMany: vi.fn() },
+  mailConversation: { upsert: vi.fn(), deleteMany: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
 }));
 const admin = vi.hoisted(() => vi.fn());
 const audit = vi.hoisted(() => vi.fn());
@@ -12,6 +12,7 @@ const imap = vi.hoisted(() => ({
   readBodies: vi.fn(),
   saveToSent: vi.fn(),
   saveToDrafts: vi.fn(),
+  listHeaders: vi.fn(),
   setSeen: vi.fn(),
   trashInbox: vi.fn(),
   markInboxRead: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock("@/lib/mailbox/config", async (original) => ({ ...(await original<object
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { conversationKey } from "@/lib/mailbox/conversations";
-import { deleteConversationAction, markConversationReadAction, markUnreadAction, saveDraftAction, sendReplyAction, setDoneAction } from "./actions";
+import { deleteConversationAction, markConversationReadAction, markUnreadAction, saveAllPreparedAction, saveDraftAction, sendReplyAction, setDoneAction } from "./actions";
 
 const ADDRESS = "olivia@example.com";
 const KEY = conversationKey(ADDRESS);
@@ -150,6 +151,62 @@ describe("saveDraftAction", () => {
     expect(await saveDraftAction(KEY, ADDRESS, "Hi")).toMatchObject({ ok: false, error: expect.stringMatching(/Drafts/) });
     expect(db.mailConversation.updateMany).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
+  });
+});
+
+describe("saveAllPreparedAction", () => {
+  const OTHER = "noah@example.com";
+  const form = (email: string, name: string) => ({ id: email, name, email, subject: "Write for us: Topic", message: "Pitch", read: true, createdAt: new Date("2026-12-01T10:00:00Z") });
+
+  beforeEach(() => {
+    db.mailConversation.findMany.mockResolvedValue([
+      { key: KEY, draft: "Answer for Olivia" },
+      { key: conversationKey(OTHER), draft: "Answer for Noah" },
+    ]);
+    db.contactSubmission.findMany.mockResolvedValue([form(ADDRESS, "Olivia Bennett"), form(OTHER, "Noah Price")]);
+    imap.conversationHeaders.mockResolvedValue([]);
+  });
+
+  it("files every prepared answer in Drafts over one connection and clears exactly what was saved", async () => {
+    expect(await saveAllPreparedAction()).toEqual({ ok: true, saved: 2, failed: [] });
+    expect(imap.withMailbox).toHaveBeenCalledTimes(1);
+    expect(imap.saveToDrafts).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalled();
+    expect(build.mock.calls.map((c) => c[1].to.address)).toEqual([ADDRESS, OTHER]);
+    expect(build.mock.calls[0][1].text).toMatch(/^Answer for Olivia\n\nOn .+, Olivia Bennett wrote:\n> Pitch$/);
+    expect(db.mailConversation.updateMany).toHaveBeenCalledWith({ where: { key: KEY, draft: "Answer for Olivia" }, data: { draft: null, draftAt: null } });
+    expect(audit).toHaveBeenCalledWith("contact.draft-all", { saved: 2, failed: 0 });
+  });
+
+  it("keeps an answer prepared and names it when its draft is refused, and carries on with the rest", async () => {
+    imap.saveToDrafts.mockRejectedValueOnce(new Error("quota"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await saveAllPreparedAction()).toEqual({ ok: true, saved: 1, failed: [ADDRESS] });
+    expect(db.mailConversation.updateMany).toHaveBeenCalledTimes(1);
+    expect(db.mailConversation.updateMany).toHaveBeenCalledWith({ where: { key: conversationKey(OTHER), draft: "Answer for Noah" }, data: { draft: null, draftAt: null } });
+  });
+
+  it("finds the address of a conversation that started by email in the recent mail", async () => {
+    db.contactSubmission.findMany.mockResolvedValue([form(OTHER, "Noah Price")]);
+    imap.listHeaders.mockResolvedValue([theirMail]);
+    expect(await saveAllPreparedAction()).toMatchObject({ ok: true, saved: 2 });
+    expect(build.mock.calls.map((c) => c[1].to.address)).toContain(ADDRESS);
+  });
+
+  it("saves nothing and says so when the mailbox cannot be reached", async () => {
+    imap.withMailbox.mockRejectedValue(new Error("timeout"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await saveAllPreparedAction()).toMatchObject({ ok: false });
+    expect(db.mailConversation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("does nothing without an admin session or a connected mailbox", async () => {
+    admin.mockResolvedValue(false);
+    expect(await saveAllPreparedAction()).toMatchObject({ ok: false });
+    admin.mockResolvedValue(true);
+    config.mockReturnValue(null);
+    expect(await saveAllPreparedAction()).toMatchObject({ ok: false, error: expect.stringMatching(/not connected/) });
+    expect(imap.saveToDrafts).not.toHaveBeenCalled();
   });
 });
 

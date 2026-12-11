@@ -5,7 +5,11 @@ import { loadInbox } from "@/lib/mailbox/inbox";
 import { age, formatWhen } from "@/lib/mailbox/format";
 import { markAllReadAction } from "./actions";
 import MailboxNotice from "./MailboxNotice";
+import SaveAllDrafts from "./SaveAllDrafts";
 import { STATUS_STYLE } from "./styles";
+
+/** Saving every prepared answer to Drafts is one IMAP connection doing several appends; give it room. */
+export const maxDuration = 60;
 
 export const metadata: Metadata = {
   title: "Contacts",
@@ -78,6 +82,7 @@ export default async function AdminContactsPage({ searchParams }: { searchParams
       </div>
 
       <MailboxNotice state={mailbox} />
+      {mailbox.connected && prepared.size > 0 && <SaveAllDrafts count={prepared.size} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Contact folders" className="inline-flex rounded-xl border border-border bg-surface p-1">
