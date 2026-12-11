@@ -6,7 +6,7 @@ import { recordAudit } from "@/lib/audit";
 import type { ImapFlow } from "imapflow";
 import { mailboxConfig, selfAddresses, type MailboxConfig } from "@/lib/mailbox/config";
 import { buildConversations, conversationKey, isConversationKey, quoteFor, replySubject, type ThreadItem } from "@/lib/mailbox/conversations";
-import { conversationHeaders, markInboxRead, readBodies, saveToDrafts, saveToSent, setSeen, trashInbox, withMailbox, type Folders } from "@/lib/mailbox/imap";
+import { conversationHeaders, listHeaders, markInboxRead, readBodies, saveToDrafts, saveToSent, setSeen, trashInbox, withMailbox, type Folders } from "@/lib/mailbox/imap";
 import { REPLY_MAX } from "@/lib/mailbox/prepared";
 import { buildReply, sendReply, type OutgoingReply } from "@/lib/mailbox/send";
 import { prisma } from "@/lib/prisma";
@@ -135,6 +135,74 @@ export async function saveDraftAction(key: string, address: string, text: string
   await recordAudit("contact.draft", { ref: key });
   refresh(key);
   return { ok: true };
+}
+
+export type SaveAllResult = { ok: true; saved: number; failed: string[] } | { ok: false; error: string };
+
+const SAVE_ALL_LIMIT = 50;
+
+/**
+ * Files every prepared answer in Drafts over one mailbox connection, each
+ * threaded and quoted like Save to Drafts does it, and clears the ones that
+ * made it. One that fails stays prepared and is named in the result.
+ */
+export async function saveAllPreparedAction(): Promise<SaveAllResult> {
+  if (!(await isAdminRequest())) return { ok: false, error: "Sign in to the admin again." };
+  if (!rateLimit("contacts:drafts-all", 5, 60 * 60 * 1000).success) return { ok: false, error: "Too many attempts in the last hour. Wait a little." };
+  const config = mailboxConfig();
+  if (!config) return { ok: false, error: "The mailbox is not connected yet, so nothing can be saved to Drafts from here." };
+
+  const rows = await prisma.mailConversation.findMany({
+    where: { draft: { not: null } },
+    orderBy: { draftAt: "asc" },
+    take: SAVE_ALL_LIMIT,
+    select: { key: true, draft: true },
+  });
+  if (rows.length === 0) return { ok: true, saved: 0, failed: [] };
+
+  const forms = await prisma.contactSubmission.findMany({ orderBy: { createdAt: "desc" }, take: 500, select: { email: true } });
+  const addressOf = new Map<string, string>();
+  for (const f of forms) addressOf.set(conversationKey(f.email), f.email.trim().toLowerCase());
+
+  let saved = 0;
+  const failed: string[] = [];
+  try {
+    await withMailbox(config, async (client, folders) => {
+      if (rows.some((r) => !addressOf.has(r.key))) {
+        // Conversations that started by email: whose they are is only in the mail.
+        const recent = await listHeaders(client, folders);
+        for (const c of buildConversations({ mails: recent, forms: [], self: selfAddresses(config), archived: new Map() })) {
+          if (!addressOf.has(c.key)) addressOf.set(c.key, c.address);
+        }
+      }
+      for (const row of rows) {
+        const to = addressOf.get(row.key);
+        if (!to || !row.draft) {
+          failed.push(`a conversation that could not be found (${row.key.slice(0, 8)})`);
+          continue;
+        }
+        try {
+          const draft = await buildReply(config, await composeAnswer(client, folders, config, to, row.draft));
+          await saveToDrafts(client, folders, draft.raw);
+        } catch (error) {
+          console.error("mailbox: saving a prepared answer to Drafts failed", error);
+          failed.push(to);
+          continue;
+        }
+        saved += 1;
+        // Only the text that went to Drafts: a newer prepared answer written meanwhile stays.
+        await prisma.mailConversation.updateMany({ where: { key: row.key, draft: row.draft }, data: { draft: null, draftAt: null } });
+      }
+    });
+  } catch (error) {
+    console.error("mailbox: saving prepared answers to Drafts stopped", error);
+    if (saved === 0) return { ok: false, error: "The mailbox could not be reached, so nothing was saved. The answers are still here; try again in a minute." };
+    failed.push("the rest (the mailbox connection dropped; they are still prepared)");
+  }
+  await recordAudit("contact.draft-all", { saved, failed: failed.length });
+  revalidatePath(LIST);
+  revalidatePath("/portal-cfs-admin");
+  return { ok: true, saved, failed };
 }
 
 /**
