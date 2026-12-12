@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { ADMIN_COOKIE } from "@/lib/admin-session";
 import { isAdminSessionActive } from "@/lib/admin-session-store";
 
@@ -16,4 +17,16 @@ import { isAdminSessionActive } from "@/lib/admin-session-store";
 export async function isAdminRequest(): Promise<boolean> {
   const store = await cookies();
   return isAdminSessionActive(store.get(ADMIN_COOKIE)?.value);
+}
+
+const ADMIN_LOGIN_PATH = "/portal-cfs-admin/login";
+
+/**
+ * For the panel's layout: nothing of the panel (sidebar, menu, page) renders
+ * for a visitor without an admin session. The proxy already turns such
+ * requests away; this is the second lock, so a route the proxy's matcher ever
+ * misses still shows the login page and not the panel.
+ */
+export async function requireAdminPage(): Promise<void> {
+  if (!(await isAdminRequest())) redirect(ADMIN_LOGIN_PATH);
 }
