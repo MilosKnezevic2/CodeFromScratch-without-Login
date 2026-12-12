@@ -150,6 +150,7 @@ export default async function RootLayout({
                   tagline={general.tagline}
                   contactEmail={general.contactEmail}
                   social={features.showSocialLinks ? general.social : null}
+                  articleNewsletterCard={features.articleNewsletterCard}
                 />
               }
             >

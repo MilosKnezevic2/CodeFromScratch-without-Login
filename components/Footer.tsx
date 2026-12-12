@@ -1,5 +1,5 @@
 import Link from "next/link";
-import SubscribeForm from "./newsletter/SubscribeForm";
+import FooterNewsletter from "./FooterNewsletter";
 import Logo from "./Logo";
 import SocialLinks from "./SocialLinks";
 import type { SocialLinks as Links } from "@/lib/settings/schema";
@@ -9,11 +9,14 @@ export default function Footer({
   tagline,
   contactEmail,
   social,
+  articleNewsletterCard,
 }: {
   siteName: string;
   tagline: string;
   contactEmail: string;
   social: Links | null;
+  /** The portal setting: articles end in their own newsletter card. */
+  articleNewsletterCard: boolean;
 }) {
   const year = new Date().getFullYear();
 
@@ -99,19 +102,8 @@ export default function Footer({
             </ul>
           </div>
 
-          {/* Newsletter */}
-          <div className="lg:col-span-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-foreground">
-              Stay Updated
-            </p>
-            <p className="mt-4 text-sm text-muted">
-              Built it with AI? Get <span className="font-semibold text-foreground">The Production Checklist</span> free:
-              24 checks to run before you put it online. Then one short email per new article.
-            </p>
-            <div className="mt-4">
-              <SubscribeForm />
-            </div>
-          </div>
+          {/* Newsletter: hidden where the page already ends in its own form */}
+          <FooterNewsletter articleCard={articleNewsletterCard} />
         </div>
       </div>
 

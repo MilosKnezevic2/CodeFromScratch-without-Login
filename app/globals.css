@@ -1169,6 +1169,20 @@ html {
   margin-left: auto;
   margin-right: auto;
 }
+/* Code runs wider than the text on a desktop: about 100 characters a line
+   instead of 68, so most lines fit without sideways scrolling. The block is
+   centred on the text column. 55rem fits because the article column is never
+   narrower than that from 1024 px up (app/blog/[slug]/page.tsx keeps the
+   right-hand column away below 1700 px for this reason). */
+@media (min-width: 1024px) {
+  .prose-editorial > .prose-dark > .code-block-wrapper,
+  .read-bleed {
+    width: 55rem;
+    max-width: none;
+    margin-left: calc((100% - 55rem) / 2);
+  }
+}
+
 /* Pull quotes + figures break out of the read column for impact. */
 .prose-editorial > blockquote,
 .prose-editorial > figure,

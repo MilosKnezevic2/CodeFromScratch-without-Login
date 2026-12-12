@@ -2,12 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import type { Metadata } from "next";
-import {
-  getPostBySlug,
-  getAllPostSlugs,
-  getAdjacentPosts,
-  getKeepReadingCandidates,
-} from "@/lib/sanity/queries";
+import { getPostBySlug, getAllPostSlugs, getKeepReadingCandidates } from "@/lib/sanity/queries";
 import { pickKeepReading } from "@/lib/blog/keep-reading";
 import { urlFor } from "@/lib/sanity/image";
 import PortableTextRenderer from "@/components/blog/PortableTextRenderer";
@@ -23,7 +18,6 @@ import ShareButtons from "@/components/blog/ShareButtons";
 import SavePostButton from "@/components/blog/SavePostButton";
 import ReadingTracker from "@/components/blog/ReadingTracker";
 import BackToTop from "@/components/blog/BackToTop";
-import PostNavigation from "@/components/blog/PostNavigation";
 import AuthorCard from "@/components/blog/AuthorCard";
 import Breadcrumbs from "@/components/blog/Breadcrumbs";
 import ArticleJsonLd from "@/components/blog/ArticleJsonLd";
@@ -33,7 +27,6 @@ import FontSizeToggle from "@/components/blog/FontSizeToggle";
 import TextSelectionShare from "@/components/blog/TextSelectionShare";
 import KeyboardNav from "@/components/blog/KeyboardNav";
 import MobileTocDrawer from "@/components/blog/MobileTocDrawer";
-import FadeUp from "@/components/animations/FadeUp";
 
 import NewsletterCTA from "@/components/newsletter/NewsletterCTA";
 import Comments from "@/components/blog/Comments";
@@ -51,6 +44,11 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://codefromscratch.or
 type PageProps = {
   params: Promise<{ slug: string }>;
 };
+
+/** The text column of the article (the same 72 characters the body uses); header and footer line up with it. */
+const READ_COLUMN = "mx-auto w-full max-w-[72ch]";
+
+const formatDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 
 // Rebuilt once a day at most; a publish refreshes it at once through
 // /api/revalidate (Sanity webhook). Every-minute timers kept Vercel functions
@@ -138,10 +136,7 @@ export default async function PostPage({ params }: PageProps) {
       ? post.readingTime
       : calculateReadingTime(post.content ?? null);
 
-  const [{ prev, next }, candidates] = await Promise.all([
-    getAdjacentPosts(post.publishedAt),
-    getKeepReadingCandidates(post._id),
-  ]);
+  const candidates = await getKeepReadingCandidates(post._id);
   // Deterministic, so the prerendered page keeps its picks between refreshes.
   const picks = pickKeepReading(post, candidates);
 
@@ -190,14 +185,14 @@ export default async function PostPage({ params }: PageProps) {
 
       {/* ══ MAIN LAYOUT ══ */}
       <div className="article-ambient mx-auto max-w-[1600px] px-0 pb-24 sm:px-6 sm:pt-8 lg:px-8">
-        {/* Mobile TOC — sticky bar (save button hidden during launch) */}
-        <div className="sticky top-[64px] z-30 mb-4 flex gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-md sm:static sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none 2xl:hidden">
+        {/* Contents button on phones, tablets and small laptops; from 1280 px the list stands beside the article. */}
+        <div className="sticky top-[64px] z-30 mb-4 flex gap-2 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-md sm:static sm:border-0 sm:bg-transparent sm:px-0 sm:py-0 sm:backdrop-blur-none xl:hidden">
           <MobileTocDrawer headings={headings} comments={features.commentsEnabled && features.registrationOpen} />
         </div>
 
-        <div className="relative flex justify-center gap-8 2xl:gap-20">
-          {/* ── Left sidebar — TOC (desktop) ── */}
-          <aside className="hidden w-64 shrink-0 2xl:block 2xl:pr-2">
+        <div className="relative flex justify-center gap-8 2xl:gap-12">
+          {/* ── Left sidebar — TOC, from laptop width up ── */}
+          <aside className="hidden w-56 shrink-0 xl:block 2xl:w-64">
             {/* Never taller than the screen: a long contents list scrolls inside, the font control stays in reach. */}
             <div className="sticky top-24 flex max-h-[calc(100dvh-9rem)] flex-col">
               <TableOfContents headings={headings} comments={features.commentsEnabled && features.registrationOpen} />
@@ -209,169 +204,107 @@ export default async function PostPage({ params }: PageProps) {
 
           {/* ── Center — Article ── */}
           <article className="min-w-0 max-w-[1000px] flex-1">
-            {/* Breadcrumbs */}
-            <div className="px-4 sm:px-0">
-              <Breadcrumbs
-                category={post.categories?.[0]}
-                postTitle={post.title}
-              />
-            </div>
+            {/* The title opens the page, in the same column as the text, so the first sentence is on the first screen. */}
+            <header className={`${READ_COLUMN} px-4 sm:px-0`}>
+              <Breadcrumbs category={post.categories?.[0]} />
+              <h1
+                className="text-[2rem] font-extrabold leading-[1.1] tracking-[-0.03em] text-foreground sm:text-[2.5rem] lg:text-[2.75rem]"
+                style={{ fontFamily: "var(--font-heading)" }}
+              >
+                {post.title}
+              </h1>
+              {post.excerpt && <p className="mt-4 text-lg leading-relaxed text-muted">{post.excerpt}</p>}
 
-            {/* ── Featured Image + Author overlay ── */}
-            {post.featuredImage?.asset && (
-              <div className="relative mx-auto w-full">
-                <div className="pointer-events-none absolute -inset-2 rounded-3xl bg-gradient-to-r from-accent/[0.06] via-accent-2/[0.03] to-accent/[0.06] blur-xl" />
-                <div className="glow-border relative overflow-hidden rounded-2xl">
-                  <div className="relative aspect-[1200/630] w-full">
-                    <Image
-                      src={urlFor(post.featuredImage)
-                        .width(1400)
-                        .quality(85)
-                        .url()}
-                      alt={post.featuredImage.alt || post.title}
-                      fill
-                      sizes="(max-width: 768px) 100vw, 840px"
-                      className="object-cover"
-                      priority
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-                  </div>
-                  {/* Author bar inside image card */}
-                  <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 px-5 py-4 sm:px-6">
-                    {post.author && (
-                      <>
-                        {post.author.image?.asset ? (
-                          <Image
-                            src={urlFor(post.author.image)
-                              .width(64)
-                              .height(64)
-                              .url()}
-                            alt={post.author.name}
-                            width={32}
-                            height={32}
-                            className="rounded-full object-cover ring-2 ring-white/20"
-                          />
-                        ) : (
-                          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-xs font-bold text-white">
-                            {post.author.name.charAt(0)}
-                          </span>
-                        )}
-                        <span className="text-sm font-medium text-white/90">
-                          {post.author.name}
+              <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b border-border pb-6">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                  {post.author && (
+                    <>
+                      {post.author.image?.asset ? (
+                        <Image
+                          src={urlFor(post.author.image).width(56).height(56).url()}
+                          alt=""
+                          width={28}
+                          height={28}
+                          className="rounded-full object-cover"
+                        />
+                      ) : (
+                        <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full bg-surface-2 text-xs font-bold text-foreground">
+                          {post.author.name.charAt(0)}
                         </span>
-                      </>
-                    )}
-                    <span className="text-[11px] text-white/50">
-                      {new Date(post.publishedAt).toLocaleDateString("en-GB", {
-                        day: "2-digit",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                      {post.contentUpdatedAt && (
-                        <>
-                          {" "}
-                          · Updated{" "}
-                          <time dateTime={post.contentUpdatedAt}>
-                            {new Date(post.contentUpdatedAt).toLocaleDateString("en-GB", {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                            })}
-                          </time>
-                        </>
                       )}
-                      {readingMinutes > 0 && <> · {readingMinutes} min read</>}
-                    </span>
-                  </div>
+                      <span className="font-medium text-foreground">{post.author.name}</span>
+                      <span aria-hidden="true">·</span>
+                    </>
+                  )}
+                  <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
+                  {post.contentUpdatedAt && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        Updated <time dateTime={post.contentUpdatedAt}>{formatDate(post.contentUpdatedAt)}</time>
+                      </span>
+                    </>
+                  )}
+                  {readingMinutes > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{readingMinutes} min read</span>
+                    </>
+                  )}
+                </div>
+                {features.registrationOpen && <SavePostButton postSlug={slug} showSignedOut />}
+              </div>
+            </header>
+
+            {/* The cover shows only when it teaches something on its own (a diagram); the usual cover repeats the title. */}
+            {post.showCoverInArticle && post.featuredImage?.asset && (
+              <div className={`${READ_COLUMN} mt-8 px-4 sm:px-0`}>
+                <div className="read-bleed relative aspect-[1200/630] overflow-hidden rounded-2xl border border-border">
+                  <Image
+                    src={urlFor(post.featuredImage).width(1400).quality(85).url()}
+                    alt={post.featuredImage.alt || post.title}
+                    fill
+                    sizes="(max-width: 1024px) 100vw, 880px"
+                    className="object-cover"
+                    priority
+                  />
                 </div>
               </div>
             )}
 
-            {/* ── Header — centered ── */}
-            <header className="relative px-4 pb-12 pt-8 text-center sm:px-0 sm:pt-10">
-              <FadeUp>
-                <div className="mb-5 flex flex-wrap items-center justify-center gap-3">
-                  {post.categories?.map((cat) => (
-                    <Link
-                      key={cat.slug.current}
-                      href={`/blog/category/${cat.slug.current}`}
-                      className="text-[13px] font-semibold uppercase tracking-[0.1em] text-accent transition hover:text-accent-2"
-                    >
-                      {cat.title}
-                    </Link>
-                  ))}
-                  {/* Premium PRO badge hidden — schema field still tracked
-                      for future paywall, but no public rendering while
-                      nothing on the site is paid. */}
-                </div>
-              </FadeUp>
-
-              <FadeUp delay={0.05}>
-                <h1
-                  className="mx-auto max-w-[900px] text-[1.75rem] font-extrabold leading-[1.1] tracking-[-0.03em] text-foreground sm:text-[2.5rem] lg:text-[3rem]"
-                  style={{ fontFamily: "var(--font-heading)" }}
-                >
-                  {post.title}
-                </h1>
-              </FadeUp>
-
-              <FadeUp delay={0.08}>
-                <div className="mx-auto mt-6 h-[2px] w-16 rounded-full bg-gradient-to-r from-accent to-accent-2 shadow-[0_0_10px_rgba(45,212,191,0.4)]" />
-              </FadeUp>
-
-              <FadeUp delay={0.1}>
-                {post.excerpt && (
-                  <p className="mx-auto mt-5 max-w-[720px] text-[15px] leading-[1.7] text-muted">
-                    {post.excerpt}
-                  </p>
-                )}
-                {features.registrationOpen && (
-                  <div className="mt-6 flex justify-center">
-                    <SavePostButton postSlug={slug} showSignedOut />
-                  </div>
-                )}
-              </FadeUp>
-            </header>
-
             {/* ── Article body ── */}
-            <div
-              id="article-content"
-              className="prose-editorial px-4 sm:px-0"
-            >
+            <div id="article-content" className="prose-editorial mt-8 px-4 sm:px-0">
               {post.content && <PortableTextRenderer content={post.content} />}
             </div>
 
-            {/* ── End-of-read footer ── */}
-            <footer className="mt-16 px-4 sm:px-0">
-              {/* Tags */}
-              {post.tags && post.tags.length > 0 && (
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2 border-t border-border pt-8">
-                  <span className="editorial-meta">Tagged</span>
-                  {post.tags.map((tag, i) => (
-                    <span key={tag.slug.current} className="text-sm">
-                      <Link
-                        href={`/blog/tag/${tag.slug.current}`}
-                        className="text-foreground transition-colors hover:text-accent"
-                      >
-                        {tag.title}
-                      </Link>
-                      {i < (post.tags?.length ?? 0) - 1 && (
-                        <span
-                          aria-hidden
-                          className="ml-3 text-muted-foreground"
-                        >
-                          ·
-                        </span>
-                      )}
-                    </span>
-                  ))}
+            {/* ── End-of-read footer, in the reading column ── */}
+            <footer className={`${READ_COLUMN} mt-14 px-4 sm:px-0`}>
+              {/* Tags and sharing on one line */}
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-border pt-6">
+                {post.tags && post.tags.length > 0 ? (
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+                    <span className="editorial-meta">Tagged</span>
+                    {post.tags.map((tag, i) => (
+                      <span key={tag.slug.current} className="text-sm">
+                        <Link href={`/blog/tag/${tag.slug.current}`} className="text-foreground transition-colors hover:text-accent">
+                          {tag.title}
+                        </Link>
+                        {i < (post.tags?.length ?? 0) - 1 && (
+                          <span aria-hidden className="ml-3 text-muted-foreground">
+                            ·
+                          </span>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span />
+                )}
+                <div className="flex flex-wrap items-center gap-4">
+                  {features.registrationOpen && <SavePostButton postSlug={slug} />}
+                  <ShareButtons title={post.title} slug={slug} />
                 </div>
-              )}
-
-
-
-
-
+              </div>
 
               {/* Author bio card */}
               {post.author && (
@@ -392,14 +325,9 @@ export default async function PostPage({ params }: PageProps) {
                   />
                 </div>
               )}
-              {/* Share row — reactions + save hidden during launch */}
-              <div className="mt-8 flex flex-wrap items-center justify-end gap-6 border-t border-border pt-8">
-                {features.registrationOpen && <SavePostButton postSlug={slug} />}
-                <ShareButtons title={post.title} slug={slug} />
-              </div>
               {/* Comments come straight after the article they discuss; they need reader accounts too (Settings > Features). */}
               {features.commentsEnabled && features.registrationOpen && (
-                <div className="mt-12">
+                <div className="mt-10">
                   <Comments slug={slug} />
                 </div>
               )}
@@ -411,14 +339,13 @@ export default async function PostPage({ params }: PageProps) {
                   <NewsletterCTA />
                 </div>
               )}
-              {/* Prev/next */}
-              <PostNavigation prev={prev} next={next} />
             </footer>
           </article>
 
-          {/* ── Right column, wide screens: one "Up next" card, shown once the reader is 60% through ── */}
+          {/* ── Right column, very wide screens only: one "Up next" entry, shown once the reader is 60% through.
+              Below 1700 px it would squeeze the article under the width code blocks need (see .read-bleed). ── */}
           {picks[0] && (
-            <aside className="hidden w-72 shrink-0 2xl:block">
+            <aside className="hidden w-72 shrink-0 min-[1700px]:block">
               <div className="sticky top-24">
                 <UpNextCard post={picks[0]} />
               </div>
