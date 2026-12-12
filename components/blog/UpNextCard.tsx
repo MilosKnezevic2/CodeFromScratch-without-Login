@@ -5,7 +5,7 @@ import ReadingCard from "./ReadingCard";
 import type { ReadingPick } from "@/lib/blog/keep-reading";
 
 /**
- * One card beside the article on wide screens. It stays out of the way until
+ * One entry beside the article on very wide screens. It stays out of the way until
  * the reader is 60% through the text, then fades in and stays.
  */
 export default function UpNextCard({ post }: { post: ReadingPick }) {
@@ -39,11 +39,8 @@ export default function UpNextCard({ post }: { post: ReadingPick }) {
         shown ? "visible translate-y-0 opacity-100" : "invisible translate-y-2 opacity-0"
       }`}
     >
-      <div className="mb-3 flex items-center gap-3">
-        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.15em] text-accent">Up next</span>
-        <span className="h-px flex-1 bg-border" aria-hidden="true" />
-      </div>
-      <ReadingCard post={post} sizes="288px" />
+      <p className="border-b border-border pb-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">Up next</p>
+      <ReadingCard post={post} />
     </div>
   );
 }

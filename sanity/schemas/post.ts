@@ -116,6 +116,14 @@ export const post = defineType({
       validation: (Rule) => Rule.required(),
     }),
     defineField({
+      name: "showCoverInArticle",
+      title: "Show the cover inside the article",
+      type: "boolean",
+      description:
+        "Off for the usual cover, which only repeats the title (it still appears when the link is shared). Switch on when the cover is a diagram or a screenshot that teaches something on its own.",
+      initialValue: false,
+    }),
+    defineField({
       name: "content",
       title: "Content",
       type: "blockContent",
