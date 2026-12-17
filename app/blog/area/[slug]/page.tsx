@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import BackToTop from "@/components/blog/BackToTop";
-import { FrontCard } from "@/components/blog/front/FrontCards";
+import { FrontEntry } from "@/components/blog/front/FrontCards";
 import { JournalMasthead } from "@/components/blog/front/BlogFront";
 import JsonLd from "@/components/seo/JsonLd";
 import { AREAS, areaBySlug, areaOfCategory, isIndexableList } from "@/lib/blog/front";
@@ -83,9 +83,11 @@ export default async function AreaPage({ params }: PageProps) {
             .
           </p>
         ) : (
-          <div className="mt-10 grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+          <div className="mt-6 grid divide-y divide-border sm:grid-cols-2 sm:gap-x-10 sm:divide-y-0 lg:grid-cols-3">
             {posts.map((p) => (
-              <FrontCard key={p._id} post={p} showExcerpt />
+              <div key={p._id} className="sm:border-b sm:border-border">
+                <FrontEntry post={p} />
+              </div>
             ))}
           </div>
         )}

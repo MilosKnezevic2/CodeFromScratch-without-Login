@@ -316,9 +316,12 @@ export default function Comments({ slug }: { slug: string }) {
     );
   }
 
+  // Known to be empty: loaded, and nothing there. While loading, nothing is claimed.
+  const empty = load.state === "ready" && threads.length === 0;
+
   return (
-    <section id="comments" ref={root} aria-labelledby="comments-heading" className="scroll-mt-24 border-t border-border pt-10">
-      <h2 id="comments-heading" className="text-2xl font-bold tracking-tight text-foreground">
+    <section id="comments" ref={root} aria-labelledby="comments-heading" className="scroll-mt-24 border-t border-border pt-8">
+      <h2 id="comments-heading" className="text-xl font-bold tracking-tight text-foreground">
         Comments{published > 0 ? ` (${published})` : ""}
       </h2>
 
@@ -336,7 +339,8 @@ export default function Comments({ slug }: { slug: string }) {
           <div className="h-16 animate-pulse rounded-xl bg-surface" />
         </div>
       )}
-      {load.state === "ready" && threads.length === 0 && (
+      {/* Signed out, the empty state and the invitation are one line (below), not two paragraphs. */}
+      {empty && signedIn && (
         <p className="mt-4 text-sm text-muted">No comments yet. Questions, corrections and your own experience are welcome.</p>
       )}
 
@@ -366,11 +370,12 @@ export default function Comments({ slug }: { slug: string }) {
         </div>
       ) : (
         sessionStatus !== "loading" && (
-          <p className="mt-6 text-sm text-muted">
+          <p className={`text-sm text-muted ${empty ? "mt-3" : "mt-6"}`}>
+            {empty && "No comments yet. "}
             <Link href={loginHref} className="font-semibold text-accent underline underline-offset-2">
               Log in or sign up
             </Link>{" "}
-            with Google, GitHub or your email address to join the conversation.
+            {empty ? "to write the first one." : "with Google, GitHub or your email address to join the conversation."}
           </p>
         )
       )}

@@ -13,6 +13,8 @@ export interface SanityPost {
   author?: { name: string; image?: { asset: { _ref: string } }; bio?: string; twitter?: string; github?: string; website?: string; linkedin?: string };
   excerpt?: string;
   featuredImage?: { asset: { _ref: string }; alt?: string };
+  /** True when the cover teaches something on its own (a diagram), so the article shows it. */
+  showCoverInArticle?: boolean;
   content: PortableTextBlock[];
   categories?: { title: string; slug: { current: string } }[];
   tags?: { title: string; slug: { current: string } }[];
@@ -50,6 +52,7 @@ const postFields = `
   author->{ name, image, bio, twitter, github, website, linkedin },
   excerpt,
   featuredImage,
+  showCoverInArticle,
   content,
   categories[]->{ title, slug },
   tags[]->{ title, slug },
@@ -299,29 +302,7 @@ export async function getEbookBySlug(slug: string) {
   );
 }
 
-export interface AdjacentPost {
-  title: string;
-  slug: { current: string };
-}
-
-export async function getAdjacentPosts(publishedAt: string) {
-  if (!isSanityConfigured) return { prev: null, next: null };
-
-  const [prev, next] = await Promise.all([
-    client.fetch<AdjacentPost | null>(
-      `*[_type == "post" && status == "published" && (!defined(publishedAt) || publishedAt <= now()) && publishedAt < $publishedAt] | order(publishedAt desc) [0] { title, slug }`,
-      { publishedAt }
-    ),
-    client.fetch<AdjacentPost | null>(
-      `*[_type == "post" && status == "published" && (!defined(publishedAt) || publishedAt <= now()) && publishedAt > $publishedAt] | order(publishedAt asc) [0] { title, slug }`,
-      { publishedAt }
-    ),
-  ]);
-
-  return { prev, next };
-}
-
-/** Every other published article with what a reading card needs; lib/blog/keep-reading.ts picks from these. */
+/** Every other published article with what a reading entry needs; lib/blog/keep-reading.ts picks from these. */
 export async function getKeepReadingCandidates(postId: string): Promise<ReadingCandidate[]> {
   if (!isSanityConfigured) return [];
   return client.fetch<ReadingCandidate[]>(
@@ -407,6 +388,7 @@ export interface FrontPostCard {
   readingTime?: number;
   publishedAt?: string;
   featuredImage?: { asset: { _ref: string }; alt?: string };
+  showCoverInArticle?: boolean;
   category?: { title: string; slug: string };
 }
 
@@ -415,7 +397,7 @@ export async function getFrontPosts(): Promise<FrontPostCard[]> {
   if (!isSanityConfigured) return [];
   return client.fetch<FrontPostCard[]>(
     `*[_type == "post" && status == "published" && (!defined(publishedAt) || publishedAt <= now())] | order(publishedAt desc) {
-      _id, "slug": slug.current, title, excerpt, readingTime, publishedAt, featuredImage,
+      _id, "slug": slug.current, title, excerpt, readingTime, publishedAt, featuredImage, showCoverInArticle,
       "category": categories[0]->{ title, "slug": slug.current }
     }`,
   );

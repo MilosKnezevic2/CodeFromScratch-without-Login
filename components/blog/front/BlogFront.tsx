@@ -7,7 +7,7 @@ import { mostReadSlugs } from "@/lib/blog/most-read";
 import { buildSafe } from "@/lib/sanity/build-safe";
 import { getCategoriesWithCounts, getFrontPosts } from "@/lib/sanity/queries";
 import { blogCollectionJsonLd, itemListJsonLd } from "@/lib/seo";
-import { FrontCard, LeadStory, SecondStory, metaLine } from "./FrontCards";
+import { FrontEntry, LeadStory, metaLine } from "./FrontCards";
 import FrontNewsletter from "./FrontNewsletter";
 import TopicsMenu from "./TopicsMenu";
 
@@ -82,7 +82,7 @@ export async function JournalMasthead({ activeArea, heading, intro }: { activeAr
   );
 }
 
-/** /blog: a magazine front. Lead story, two more, a section per area, then the most read and the newsletter. */
+/** /blog: a magazine front set in type. Lead story with two more beside it, a section per area, then the most read and the newsletter. */
 export default async function BlogFront() {
   const [posts, popularSlugs] = await Promise.all([buildSafe(getFrontPosts(), []), mostReadSlugs()]);
   const front = buildFront(posts, popularSlugs);
@@ -103,12 +103,16 @@ export default async function BlogFront() {
         />
 
         {front.lead ? (
-          <div className="mt-10 space-y-6">
-            <LeadStory post={front.lead} />
+          <div className="mt-10 grid gap-y-6 border-b border-border pb-8 lg:grid-cols-12 lg:items-start lg:gap-x-12">
+            <div className={front.second.length > 0 ? "lg:col-span-7" : "lg:col-span-12"}>
+              <LeadStory post={front.lead} />
+            </div>
             {front.second.length > 0 && (
-              <div className="grid gap-6 md:grid-cols-2">
+              <div className="divide-y divide-border border-t border-border lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-12">
                 {front.second.map((p) => (
-                  <SecondStory key={p._id} post={p} />
+                  <div key={p._id} className="lg:first:[&>article]:pt-0">
+                    <FrontEntry post={p} />
+                  </div>
                 ))}
               </div>
             )}
@@ -130,9 +134,9 @@ export default async function BlogFront() {
                 View all {s.total} →
               </Link>
             </div>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
+            <div className="grid divide-y divide-border sm:grid-cols-2 sm:gap-x-10 sm:divide-y-0 lg:grid-cols-3">
               {s.items.map((p) => (
-                <FrontCard key={p._id} post={p} />
+                <FrontEntry key={p._id} post={p} />
               ))}
             </div>
           </section>
