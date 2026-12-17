@@ -54,8 +54,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // Allow admin login page through
+  // The admin login page is open to everyone, except an admin who is already
+  // signed in: they go straight to the panel. Showing them the form again
+  // made a wrong password look like it had opened the panel.
   if (pathname === "/portal-cfs-admin/login") {
+    if (await isAdminSessionActive(request.cookies.get(ADMIN_COOKIE)?.value)) {
+      return NextResponse.redirect(new URL("/portal-cfs-admin", request.nextUrl.origin));
+    }
     return NextResponse.next();
   }
 

@@ -96,7 +96,7 @@ export default function AdminLoginPage() {
 
   if (stage === "mfa") {
     return (
-      <div className="flex min-h-[80vh] items-center justify-center px-4">
+      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
         <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-8 shadow-xl">
           <h1 className="mb-2 text-2xl font-bold text-foreground text-center">
             Two-factor verification
@@ -164,7 +164,7 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <div className="flex min-h-[80vh] items-center justify-center px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-8 shadow-xl">
         <h1 className="mb-2 text-2xl font-bold text-foreground text-center">
           Admin Access
